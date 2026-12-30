@@ -1,0 +1,1878 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>Rubik 3×3 3D</title>
+  <script src="https://cdn.tailwindcss.com/3.4.17"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/canvas-confetti@1.9.3/dist/confetti.browser.min.js"></script>
+  <style>
+    :root {
+      color-scheme: dark;
+      --panel-bg: rgba(15, 20, 32, 0.88);
+      --section-bg: rgba(24, 31, 48, 0.72);
+      --border-soft: rgba(148, 163, 184, 0.16);
+    }
+
+    * {
+      box-sizing: border-box;
+      -webkit-tap-highlight-color: transparent;
+    }
+
+    html, body {
+      margin: 0;
+      padding: 0;
+      height: 100%;
+      width: 100%;
+      overflow: hidden;
+      background: #000f29;
+      color: #e2e8f0;
+      font-family: 'Inter', ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+    }
+
+    #stage-wrap {
+      position: relative;
+      width: 100%;
+      height: 100%;
+      background:
+        linear-gradient(115deg, #0D1B2A 0%, #1B263B 26%, #415A77 56%, #778DA9 80%, #E0E1DD 100%);
+      touch-action: none;
+      user-select: none;
+      overflow: hidden;
+    }
+
+    #cube-canvas {
+      display: block;
+      width: 100%;
+      height: 100%;
+      cursor: grab;
+      touch-action: none;
+    }
+    #cube-canvas:active {
+      cursor: grabbing;
+    }
+
+    /* Feathered Edge-Fade Rotation Buttons (NO outline, NO solid edge, fades to transparent) */
+    .org-btn {
+      position: absolute;
+      pointer-events: auto;
+      cursor: pointer;
+      border: none;
+      outline: none;
+      box-shadow: none;
+      background-color: transparent;
+      --fade-a: rgba(255, 255, 255, 0.04);
+      color: rgba(255, 255, 255, 0.24);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-weight: 800;
+      letter-spacing: 0.01em;
+      user-select: none;
+      -webkit-tap-highlight-color: transparent;
+      transition: transform 0.14s ease, color 0.20s ease, --fade-a 0.20s ease;
+    }
+    .org-btn.fade-down {
+      background-image: linear-gradient(180deg, var(--fade-a) 0%, rgba(255, 255, 255, 0) 96%);
+    }
+    .org-btn.fade-up {
+      background-image: linear-gradient(0deg, var(--fade-a) 0%, rgba(255, 255, 255, 0) 96%);
+    }
+    .org-btn.fade-right {
+      background-image: linear-gradient(90deg, var(--fade-a) 0%, rgba(255, 255, 255, 0) 96%);
+    }
+    .org-btn.fade-left {
+      background-image: linear-gradient(270deg, var(--fade-a) 0%, rgba(255, 255, 255, 0) 96%);
+    }
+    .org-btn:hover {
+      color: rgba(255, 255, 255, 0.92);
+      --fade-a: rgba(255, 255, 255, 0.24);
+      text-shadow: 0 1px 10px rgba(13, 27, 42, 0.55);
+    }
+    .org-btn:active,
+    .org-btn.is-active {
+      color: #ffffff;
+      --fade-a: rgba(255, 255, 255, 0.36);
+      transform: scale(0.96);
+    }
+    /* Smooth hover fallback for browsers without @property transition */
+    .org-btn.fade-down:hover  { background-image: linear-gradient(180deg, rgba(255,255,255,0.22) 0%, rgba(255,255,255,0) 96%); }
+    .org-btn.fade-up:hover    { background-image: linear-gradient(0deg,   rgba(255,255,255,0.22) 0%, rgba(255,255,255,0) 96%); }
+    .org-btn.fade-right:hover { background-image: linear-gradient(90deg,  rgba(255,255,255,0.22) 0%, rgba(255,255,255,0) 96%); }
+    .org-btn.fade-left:hover  { background-image: linear-gradient(270deg, rgba(255,255,255,0.22) 0%, rgba(255,255,255,0) 96%); }
+
+    /* Subtle Bloom Halo around cube center */
+    #bloom-glow {
+      position: absolute;
+      inset: 0;
+      pointer-events: none;
+      z-index: 3;
+      mix-blend-mode: screen;
+      opacity: 0.24;
+      transition: opacity 0.2s ease;
+      background: radial-gradient(circle at 50% 50%, rgba(224, 232, 255, 0.34) 0%, rgba(119, 141, 169, 0.14) 24%, rgba(0, 0, 0, 0) 50%);
+    }
+
+    #stage-vignette {
+      position: absolute;
+      inset: 0;
+      pointer-events: none;
+      z-index: 4;
+      background: radial-gradient(ellipse at 50% 50%, rgba(0, 0, 0, 0) 44%, rgba(0, 0, 20, 0.50) 100%);
+    }
+
+    /* Playful tilted Scramble! & Solve! buttons matching user reference image */
+    .btn-scramble-playful {
+      padding: 9px 20px;
+      border-radius: 16px 20px 20px 8px;
+      background: #e8ec52;
+      color: #7a4f26;
+      border: none;
+      font-size: 16px;
+      font-weight: 900;
+      font-style: italic;
+      letter-spacing: -0.01em;
+      transform: rotate(-3deg);
+      box-shadow: 0 4px 0 #c5c934, 0 8px 18px rgba(13, 27, 42, 0.28);
+      cursor: pointer;
+      transition: transform 0.14s ease, box-shadow 0.14s ease, filter 0.14s ease;
+      user-select: none;
+    }
+    .btn-scramble-playful:hover {
+      transform: rotate(-3deg) translateY(-2px) scale(1.03);
+      filter: brightness(1.04);
+    }
+    .btn-scramble-playful:active {
+      transform: rotate(-3deg) translateY(2px) scale(0.97);
+      box-shadow: 0 2px 0 #c5c934;
+    }
+
+    .btn-solve-playful {
+      padding: 9px 24px;
+      border-radius: 20px 10px 16px 18px;
+      background: #84cc3b;
+      color: #ffffff;
+      border: none;
+      font-size: 17px;
+      font-weight: 900;
+      font-style: italic;
+      letter-spacing: 0.01em;
+      transform: rotate(-2deg) translateX(6px);
+      box-shadow: 0 4px 0 #66a628, 0 8px 18px rgba(13, 27, 42, 0.28);
+      cursor: pointer;
+      transition: transform 0.14s ease, box-shadow 0.14s ease, filter 0.14s ease;
+      user-select: none;
+    }
+    .btn-solve-playful:hover {
+      transform: rotate(-2deg) translateX(6px) translateY(-2px) scale(1.03);
+      filter: brightness(1.05);
+    }
+    .btn-solve-playful:active {
+      transform: rotate(-2deg) translateX(6px) translateY(2px) scale(0.97);
+      box-shadow: 0 2px 0 #66a628;
+    }
+    .btn-solve-playful.is-paused {
+      background: #f5b935;
+      color: #543608;
+      box-shadow: 0 4px 0 #c9921c, 0 8px 18px rgba(13, 27, 42, 0.28);
+    }
+    .org-btn-lg {
+      font-size: clamp(19px, 2.7vw, 30px);
+    }
+    .org-btn-sm {
+      font-size: clamp(15px, 1.9vw, 22px);
+    }
+
+    .face-label {
+      position: absolute;
+      transform: translate(-50%, -50%);
+      pointer-events: none;
+      font-weight: 800;
+      font-size: 11px;
+      letter-spacing: 0.04em;
+      padding: 2px 7px;
+      border-radius: 9999px;
+      background: rgba(7, 11, 20, 0.72);
+      border: 1px solid rgba(255, 255, 255, 0.24);
+      color: #f8fafc;
+      text-shadow: 0 1px 2px rgba(0,0,0,0.8);
+      transition: opacity 0.15s ease;
+      z-index: 6;
+    }
+
+    .glass {
+      background: var(--panel-bg);
+      backdrop-filter: blur(14px);
+      -webkit-backdrop-filter: blur(14px);
+      border: 1px solid var(--border-soft);
+    }
+
+    /* Vertical Rotated-Tab Blender Side Panel (Matches Reference Image, Collapsed Default) */
+    /* Subtle Gaussian Blur Overlay when side panel is open */
+    #panel-blur-backdrop {
+      position: fixed;
+      inset: 0;
+      z-index: 34;
+      background: rgba(0, 0, 32, 0.28);
+      backdrop-filter: blur(8px);
+      -webkit-backdrop-filter: blur(8px);
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity 0.22s ease;
+    }
+    #panel-blur-backdrop.open {
+      opacity: 1;
+      pointer-events: auto;
+    }
+
+    /* Hide all Rubik rotation buttons while side panel is open */
+    body.panel-open #radial-controls {
+      opacity: 0 !important;
+      pointer-events: none !important;
+      transition: opacity 0.18s ease;
+    }
+    #radial-controls {
+      transition: opacity 0.18s ease;
+    }
+
+    /* Single Gear Settings Button (Default Collapsed State) */
+    #gear-toggle-btn {
+      position: fixed;
+      top: 14px;
+      right: 14px;
+      z-index: 42;
+      width: 42px;
+      height: 42px;
+      border-radius: 12px;
+      background: rgba(255, 255, 255, 0.08);
+      border: 1px solid rgba(255, 255, 255, 0.22);
+      color: rgba(255, 255, 255, 0.88);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+      backdrop-filter: blur(10px);
+      -webkit-backdrop-filter: blur(10px);
+      box-shadow: 0 6px 18px rgba(0, 0, 32, 0.30);
+      transition: transform 0.25s ease, opacity 0.18s ease, background-color 0.18s ease;
+    }
+    #gear-toggle-btn:hover {
+      background: rgba(255, 255, 255, 0.22);
+      transform: rotate(45deg) scale(1.06);
+    }
+    body.panel-open #gear-toggle-btn {
+      opacity: 0;
+      pointer-events: none;
+    }
+
+    #vtab-wrapper {
+      position: fixed;
+      top: 16px;
+      right: 0;
+      transform: translateX(110%);
+      opacity: 0;
+      z-index: 40;
+      display: flex;
+      align-items: flex-start;
+      pointer-events: none;
+      transition: transform 0.24s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.20s ease;
+    }
+    #vtab-wrapper.expanded {
+      transform: translateX(0);
+      opacity: 1;
+      pointer-events: auto;
+    }
+
+    #n-drawer {
+      width: 244px;
+      max-width: calc(100vw - 48px);
+      max-height: 84vh;
+      border-radius: 12px;
+      background: rgba(13, 27, 42, 0.93);
+      border: 1px solid rgba(119, 141, 169, 0.35);
+      box-shadow: 0 14px 36px rgba(0, 0, 0, 0.45);
+      backdrop-filter: blur(16px);
+      -webkit-backdrop-filter: blur(16px);
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+      pointer-events: auto;
+      margin-right: 10px;
+    }
+
+    #vtab-rail {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+      padding: 6px 0;
+      pointer-events: auto;
+    }
+
+    .vtab-btn {
+      writing-mode: vertical-rl;
+      transform: rotate(180deg);
+      padding: 17px 10px;
+      font-size: 12.5px;
+      font-weight: 700;
+      letter-spacing: 0.04em;
+      color: #94a3b8;
+      background: rgba(27, 38, 59, 0.92);
+      border: 1px solid rgba(119, 141, 169, 0.35);
+      border-left: none;
+      border-radius: 0 10px 10px 0;
+      cursor: pointer;
+      user-select: none;
+      backdrop-filter: blur(10px);
+      transition: background-color 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+    }
+    .vtab-btn:hover {
+      color: #e2e8f0;
+      background: rgba(28, 38, 56, 0.94);
+    }
+    .vtab-btn.active {
+      color: #0D1B2A;
+      background: #E0E1DD;
+      border-color: #E0E1DD;
+    }
+
+    .bg-swatch {
+      width: 24px;
+      height: 24px;
+      border-radius: 7px;
+      border: 1.5px solid rgba(148, 163, 184, 0.35);
+      cursor: pointer;
+      transition: transform 0.12s ease, border-color 0.15s ease;
+    }
+    .bg-swatch:hover {
+      transform: scale(1.08);
+    }
+    .bg-swatch.active {
+      border-color: #38bdf8;
+      box-shadow: 0 0 0 1.5px rgba(56, 189, 248, 0.45);
+    }
+
+    .custom-scroll::-webkit-scrollbar {
+      width: 5px;
+      height: 5px;
+    }
+    .custom-scroll::-webkit-scrollbar-track {
+      background: transparent;
+    }
+    .custom-scroll::-webkit-scrollbar-thumb {
+      background: rgba(148, 163, 184, 0.25);
+      border-radius: 9999px;
+    }
+  </style>
+</head>
+<body class="h-full w-full overflow-hidden">
+
+  <!-- CLEAN FULL-SCREEN 3D VIEWPORT -->
+  <main id="stage-wrap">
+    <div id="bloom-glow"></div>
+    <canvas id="cube-canvas" class="relative z-[3]"></canvas>
+    <div id="stage-vignette"></div>
+
+    <!-- Floating 3D Face Annotation Labels (controlled inside side panel) -->
+    <div id="face-labels-layer" class="absolute inset-0 pointer-events-none overflow-hidden"></div>
+
+    <!-- Brief Active Move Toast -->
+    <div id="move-toast" class="pointer-events-none opacity-0 transition-opacity duration-200 absolute top-5 left-1/2 -translate-x-1/2 z-20 px-3.5 py-1 rounded-full bg-slate-950/55 backdrop-blur-md text-xs font-bold tracking-wider text-sky-200 border border-white/15">
+      R
+    </div>
+
+    <!-- Organic Solid Opaque White Edge Buttons (Matches Exact User Reference Silhouette) -->
+    <div id="radial-controls" class="absolute inset-0 z-20 pointer-events-none">
+      <!-- TOP EDGE: B, U', U, B' -->
+      <button type="button" class="org-btn org-btn-sm fade-down" data-move="B" aria-label="B"
+        style="top:0; left:18.5%; width:11%; height:10.5%; border-radius: 0 0 12px 34px;">B</button>
+      <button type="button" class="org-btn org-btn-lg fade-down" data-move="U'" aria-label="U prime"
+        style="top:0; left:30.7%; width:18.5%; height:17.5%; border-radius: 0 0 18px 56px;">U’</button>
+      <button type="button" class="org-btn org-btn-lg fade-down" data-move="U" aria-label="U"
+        style="top:0; right:30.7%; width:18.5%; height:17.5%; border-radius: 0 0 56px 18px;">U</button>
+      <button type="button" class="org-btn org-btn-sm fade-down" data-move="B'" aria-label="B prime"
+        style="top:0; right:18.5%; width:11%; height:10.5%; border-radius: 0 0 34px 12px;">B’</button>
+
+      <!-- LEFT EDGE: L', L -->
+      <button type="button" class="org-btn org-btn-lg fade-right" data-move="L'" aria-label="L prime"
+        style="top:15.5%; left:0; width:10.5%; height:33%; border-radius: 0 58px 18px 0;">L’</button>
+      <button type="button" class="org-btn org-btn-lg fade-right" data-move="L" aria-label="L"
+        style="bottom:15.5%; left:0; width:10.5%; height:33%; border-radius: 0 18px 58px 0;">L</button>
+
+      <!-- RIGHT EDGE: R, R' -->
+      <button type="button" class="org-btn org-btn-lg fade-left" data-move="R" aria-label="R"
+        style="top:15.5%; right:0; width:10.5%; height:33%; border-radius: 58px 0 0 18px;">R</button>
+      <button type="button" class="org-btn org-btn-lg fade-left" data-move="R'" aria-label="R prime"
+        style="bottom:15.5%; right:0; width:10.5%; height:33%; border-radius: 18px 0 0 58px;">R’</button>
+
+      <!-- BOTTOM EDGE: F', D, D', F -->
+      <button type="button" class="org-btn org-btn-sm fade-up" data-move="F'" aria-label="F prime"
+        style="bottom:0; left:18.5%; width:11%; height:10.5%; border-radius: 34px 12px 0 0;">F’</button>
+      <button type="button" class="org-btn org-btn-lg fade-up" data-move="D" aria-label="D"
+        style="bottom:0; left:30.7%; width:18.5%; height:17.5%; border-radius: 56px 18px 0 0;">D</button>
+      <button type="button" class="org-btn org-btn-lg fade-up" data-move="D'" aria-label="D prime"
+        style="bottom:0; right:30.7%; width:18.5%; height:17.5%; border-radius: 18px 56px 0 0;">D’</button>
+      <button type="button" class="org-btn org-btn-sm fade-up" data-move="F" aria-label="F"
+        style="bottom:0; right:18.5%; width:11%; height:10.5%; border-radius: 12px 34px 0 0;">F</button>
+    </div>
+
+    <!-- Minimal Dynamic Front Orientation Dot -->
+    <div class="flex items-center gap-1.5 text-[10px] text-white/85 bg-slate-950/38 backdrop-blur-md px-2.5 py-1 rounded-full border border-white/15 absolute bottom-2.5 left-3 z-20 pointer-events-none">
+      <span id="front-dot" class="w-2 h-2 rounded-full inline-block" style="background:#008a32"></span>
+      <span>Front: <strong id="front-name" class="text-white">Hijau</strong></span>
+    </div>
+
+    <!-- Bottom-Right Playful Stacked Buttons: Scramble! & Solve! -->
+    <div class="fixed bottom-4 right-5 z-30 flex flex-col items-end gap-2.5">
+      <button id="btn-quick-scramble" type="button" class="btn-scramble-playful">
+        Scramble!
+      </button>
+      <button id="btn-quick-solve" type="button" class="btn-solve-playful">
+        Solve!
+      </button>
+    </div>
+  </main>
+
+  <!-- Gaussian Blur Backdrop (Click outside to close side panel) -->
+  <div id="panel-blur-backdrop"></div>
+
+  <!-- Single Gear Settings Button (Hover/Click to expand side panel) -->
+  <button id="gear-toggle-btn" type="button" title="Pengaturan" aria-label="Buka Pengaturan">
+    <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+      <circle cx="12" cy="12" r="3"></circle>
+      <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h.01a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51h.01a1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v.01a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"></path>
+    </svg>
+  </button>
+
+  <!-- VERTICAL ROTATED-TAB SIDE PANEL (BLENDER MODEL, COLLAPSED BY DEFAULT) -->
+  <div id="vtab-wrapper">
+    <!-- Floating Compact Drawer Card -->
+    <aside id="n-drawer">
+      <!-- Header -->
+      <div class="px-3.5 py-2.5 border-b border-slate-700/50 flex items-center justify-between shrink-0 bg-slate-900/60">
+        <div class="flex items-center gap-2">
+          <span class="w-2 h-2 rounded-full bg-sky-400"></span>
+          <span id="drawer-title" class="text-[11px] font-bold uppercase tracking-wider text-white">TAMPILAN</span>
+        </div>
+        <div class="flex items-center gap-2">
+          <span id="status-badge" class="text-[9px] font-bold uppercase tracking-wider px-1.5 py-0.5 rounded bg-emerald-500/20 text-emerald-300 border border-emerald-400/30">SOLVED</span>
+          <button id="btn-collapse-drawer" type="button" class="text-slate-400 hover:text-white text-sm leading-none px-1" title="Tutup Panel">›</button>
+        </div>
+      </div>
+
+      <!-- Scrollable Panes -->
+      <div class="flex-1 overflow-y-auto custom-scroll p-3 space-y-3">
+
+        <!-- PANE 1: TAMPILAN -->
+        <div id="pane-tampilan" class="vtab-pane hidden space-y-3">
+          <div class="flex items-center justify-between text-[11px]">
+            <span class="text-slate-400 font-medium">Kontrol Viewport</span>
+            <button id="btn-reset-cam" type="button" class="text-sky-400 hover:text-sky-300 font-semibold">Reset Kamera</button>
+          </div>
+
+          <div class="grid grid-cols-2 gap-1.5">
+            <button id="btn-toggle-labels" type="button" class="py-2 px-2 rounded-lg bg-slate-800/80 hover:bg-slate-700 text-[11px] font-semibold text-slate-200 border border-slate-700/80 transition">
+              Label: Mati
+            </button>
+            <button id="btn-toggle-sound" type="button" class="py-2 px-2 rounded-lg bg-sky-500/15 hover:bg-sky-500/25 text-[11px] font-semibold text-sky-200 border border-sky-400/50 transition">
+              Suara: Aktif
+            </button>
+            <button type="button" data-style="stickerless" class="style-btn py-2 px-2 rounded-lg bg-sky-500/15 text-[11px] font-semibold text-sky-200 border border-sky-400/50 transition">
+              GAN Matte
+            </button>
+            <button type="button" data-style="stickered" class="style-btn py-2 px-2 rounded-lg bg-slate-800/80 hover:bg-slate-700 text-[11px] font-semibold text-slate-300 border border-slate-700/80 transition">
+              Model Stiker
+            </button>
+          </div>
+
+          <div class="border-t border-slate-700/40 pt-2.5 space-y-2.5">
+            <div>
+              <div class="flex justify-between text-[11px] mb-1">
+                <span class="text-slate-400">Kecepatan Animasi</span>
+                <span id="speed-val" class="text-white font-mono font-semibold">240 ms</span>
+              </div>
+              <input id="anim-speed" type="range" min="90" max="550" step="10" value="240" class="w-full accent-sky-400 cursor-pointer h-1.5" />
+            </div>
+
+            <div>
+              <div class="flex justify-between text-[11px] mb-1">
+                <span class="text-slate-400">Explode Partisi</span>
+                <span id="explode-val" class="text-white font-mono font-semibold">0%</span>
+              </div>
+              <input id="explode-slider" type="range" min="0" max="55" step="1" value="0" class="w-full accent-sky-400 cursor-pointer h-1.5" />
+            </div>
+          </div>
+
+          <!-- Efek Bloom -->
+          <div class="border-t border-slate-700/40 pt-2.5">
+            <div class="flex justify-between text-[11px] mb-1">
+              <span class="text-slate-400">Bloom Glow</span>
+              <span id="bloom-val" class="text-white font-mono font-semibold">24%</span>
+            </div>
+            <input id="bloom-slider" type="range" min="0" max="100" step="1" value="24" class="w-full accent-sky-400 cursor-pointer h-1.5" />
+          </div>
+
+          <div class="border-t border-slate-700/40 pt-2.5">
+            <div class="text-[11px] text-slate-400 mb-2">Latar Belakang</div>
+            <div class="flex items-center gap-2">
+              <button type="button" data-bg="nordic" class="bg-swatch active" style="background: linear-gradient(120deg, #0D1B2A, #1B263B, #415A77, #778DA9, #E0E1DD);" title="Midnight Platinum"></button>
+              <button type="button" data-bg="midnight" class="bg-swatch" style="background: #0D1B2A;" title="Midnight #0D1B2A"></button>
+              <button type="button" data-bg="oxford" class="bg-swatch" style="background: #1B263B;" title="Oxford #1B263B"></button>
+              <button type="button" data-bg="gunmetal" class="bg-swatch" style="background: #353E43;" title="Gunmetal Gray"></button>
+            </div>
+          </div>
+        </div>
+
+        <!-- PANE 2: ACAK -->
+        <div id="pane-acak" class="vtab-pane hidden space-y-2.5">
+          <div class="flex items-center justify-between text-[11px]">
+            <span class="text-slate-400">Panjang Acakan</span>
+            <strong id="scramble-len-val" class="font-mono text-white">20</strong>
+          </div>
+          <input id="scramble-len" type="range" min="6" max="30" value="20" class="w-full accent-sky-400 cursor-pointer h-1.5" />
+
+          <div class="grid grid-cols-2 gap-1.5">
+            <button id="btn-scramble-anim" type="button" class="py-1.5 px-2 rounded-lg bg-sky-500/85 hover:bg-sky-400 text-slate-950 font-bold text-[11px] transition">
+              Acak Animasi
+            </button>
+            <button id="btn-scramble-instant" type="button" class="py-1.5 px-2 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-100 font-semibold text-[11px] border border-slate-700 transition">
+              Acak Instan
+            </button>
+          </div>
+
+          <div class="rounded-lg bg-slate-950/70 border border-slate-800 px-2.5 py-1.5">
+            <div class="flex items-center justify-between mb-0.5">
+              <span class="text-[9px] uppercase tracking-wider text-slate-500">Notasi</span>
+              <button id="btn-copy-scramble" type="button" class="text-[9px] text-sky-400 hover:text-sky-300 font-semibold">Salin</button>
+            </div>
+            <p id="last-scramble-text" class="text-[10px] font-mono text-slate-300 break-words leading-snug min-h-[14px]">-</p>
+          </div>
+
+          <textarea id="custom-alg-input" rows="2" placeholder="Algoritma: R U R' U' F2" class="w-full rounded-lg bg-slate-950/85 border border-slate-700/80 focus:border-sky-400 focus:outline-none px-2.5 py-1.5 text-[10px] font-mono text-slate-100 placeholder-slate-500 resize-none"></textarea>
+          <p id="alg-error" class="text-[10px] text-rose-400 hidden"></p>
+
+          <div class="grid grid-cols-2 gap-1.5">
+            <button id="btn-run-alg" type="button" class="py-1.5 px-2 rounded-lg bg-indigo-500/85 hover:bg-indigo-400 text-white font-bold text-[11px] transition">
+              Jalankan
+            </button>
+            <button id="btn-reset-solved" type="button" class="py-1.5 px-2 rounded-lg bg-emerald-500/20 hover:bg-emerald-500/30 text-emerald-300 font-semibold text-[11px] border border-emerald-500/40 transition">
+              Reset Solved
+            </button>
+          </div>
+
+          <div id="preset-list" class="grid grid-cols-2 gap-1 pt-0.5">
+            <!-- Populated by JS -->
+          </div>
+        </div>
+
+        <!-- PANE 3: SOLUSI -->
+        <div id="pane-solusi" class="vtab-pane hidden space-y-2.5">
+          <div class="flex items-center justify-between text-[11px]">
+            <span class="text-slate-400">Progres Solusi</span>
+            <span id="solver-progress-label" class="font-mono text-emerald-300 font-semibold">0 / 0</span>
+          </div>
+          <div class="h-1.5 rounded-full bg-slate-950 overflow-hidden border border-slate-800">
+            <div id="solver-progress-bar" class="h-full bg-gradient-to-r from-sky-400 to-emerald-400 transition-all duration-200" style="width: 100%"></div>
+          </div>
+
+          <button id="btn-generate-solution" type="button" class="w-full py-2 px-2 rounded-lg bg-emerald-500/90 hover:bg-emerald-400 text-slate-950 font-bold text-[11px] transition">
+            Hitung Solusi ke Solved
+          </button>
+
+          <div class="grid grid-cols-4 gap-1">
+            <button id="btn-step-prev" type="button" class="py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-100 text-[10px] font-bold border border-slate-700 transition disabled:opacity-35" disabled title="Mundur">
+              ⏮
+            </button>
+            <button id="btn-step-play" type="button" class="col-span-2 py-1.5 rounded-lg bg-sky-500/90 hover:bg-sky-400 text-slate-950 text-[10px] font-bold transition disabled:opacity-35" disabled>
+              ▶ Play
+            </button>
+            <button id="btn-step-next" type="button" class="py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-100 text-[10px] font-bold border border-slate-700 transition disabled:opacity-35" disabled title="Maju">
+              ⏭
+            </button>
+          </div>
+
+          <button id="btn-solve-all" type="button" class="w-full py-1.5 px-2 rounded-lg bg-slate-800/80 hover:bg-slate-700 text-slate-200 font-semibold text-[10px] border border-slate-700 transition disabled:opacity-35" disabled>
+            Selesaikan Semua
+          </button>
+
+          <div id="solution-steps-container" class="flex flex-wrap gap-1 min-h-[30px] items-start">
+            <span class="text-[10px] text-slate-500 italic">Kubus sudah Solved.</span>
+          </div>
+
+          <div class="rounded-lg bg-slate-950/70 border border-slate-800/80 px-2.5 py-1.5">
+            <div id="move-meaning-title" class="text-[10px] font-bold text-sky-300">Siap</div>
+            <p id="move-meaning-desc" class="text-[9px] text-slate-400 leading-snug">Notasi (') = berlawanan jarum jam, 2 = 180°.</p>
+          </div>
+        </div>
+
+      </div>
+    </aside>
+
+    <!-- Vertical Rotated Tab Rail (Right Edge: Acak, Solusi, Tampilan) -->
+    <div id="vtab-rail">
+      <button type="button" class="vtab-btn" data-vtab="acak">Scramble!</button>
+      <button type="button" class="vtab-btn" data-vtab="solusi">Solve!</button>
+      <button type="button" class="vtab-btn" data-vtab="tampilan">Tampilan</button>
+    </div>
+  </div>
+
+  <script>
+    (() => {
+      // ============================================================
+      // 1. AUDIO SYNTH (Web Audio API - Realistic Speedcube Click)
+      // ============================================================
+      let audioCtx = null;
+      let soundEnabled = true;
+
+      function initAudio() {
+        if (!audioCtx && (window.AudioContext || window.webkitAudioContext)) {
+          audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+        }
+        if (audioCtx && audioCtx.state === 'suspended') {
+          audioCtx.resume().catch(() => {});
+        }
+      }
+
+      function playTurnSound(isSolvedEvent = false) {
+        if (!soundEnabled) return;
+        initAudio();
+        if (!audioCtx) return;
+
+        const now = audioCtx.currentTime;
+        if (isSolvedEvent) {
+          const notes = [523.25, 659.25, 783.99, 1046.5];
+          notes.forEach((freq, idx) => {
+            const osc = audioCtx.createOscillator();
+            const gain = audioCtx.createGain();
+            osc.type = 'triangle';
+            osc.frequency.setValueAtTime(freq, now + idx * 0.085);
+            gain.gain.setValueAtTime(0.001, now + idx * 0.085);
+            gain.gain.exponentialRampToValueAtTime(0.11, now + idx * 0.085 + 0.02);
+            gain.gain.exponentialRampToValueAtTime(0.001, now + idx * 0.085 + 0.35);
+            osc.connect(gain);
+            gain.connect(audioCtx.destination);
+            osc.start(now + idx * 0.085);
+            osc.stop(now + idx * 0.085 + 0.38);
+          });
+          return;
+        }
+
+        const osc = audioCtx.createOscillator();
+        const gain = audioCtx.createGain();
+        osc.type = 'triangle';
+        const baseFreq = 190 + Math.random() * 55;
+        osc.frequency.setValueAtTime(baseFreq, now);
+        osc.frequency.exponentialRampToValueAtTime(68, now + 0.055);
+        gain.gain.setValueAtTime(0.09, now);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + 0.06);
+        osc.connect(gain);
+        gain.connect(audioCtx.destination);
+        osc.start(now);
+        osc.stop(now + 0.065);
+      }
+
+      // ============================================================
+      // 2. NOTATION DEFINITIONS & MATH HELPERS
+      // ============================================================
+      const MOVE_DEFS = {
+        R: { axis: 'x', coord: 1,  angle: -Math.PI / 2, label: 'R (Kanan)', desc: 'Putar lapisan kanan 90° searah jarum jam.' },
+        L: { axis: 'x', coord: -1, angle:  Math.PI / 2, label: 'L (Kiri)', desc: 'Putar lapisan kiri 90° searah jarum jam.' },
+        U: { axis: 'y', coord: 1,  angle: -Math.PI / 2, label: 'U (Atas)', desc: 'Putar lapisan atas 90° searah jarum jam.' },
+        D: { axis: 'y', coord: -1, angle:  Math.PI / 2, label: 'D (Bawah)', desc: 'Putar lapisan bawah 90° searah jarum jam.' },
+        F: { axis: 'z', coord: 1,  angle: -Math.PI / 2, label: 'F (Depan)', desc: 'Putar lapisan depan 90° searah jarum jam.' },
+        B: { axis: 'z', coord: -1, angle:  Math.PI / 2, label: 'B (Belakang)', desc: 'Putar lapisan belakang 90° searah jarum jam.' },
+        M: { axis: 'x', coord: 0,  angle:  Math.PI / 2, label: 'M (Tengah)', desc: 'Putar irisan tengah vertikal mengikuti arah L.' },
+        E: { axis: 'y', coord: 0,  angle:  Math.PI / 2, label: 'E (Tengah)', desc: 'Putar irisan tengah horizontal mengikuti arah D.' },
+        S: { axis: 'z', coord: 0,  angle: -Math.PI / 2, label: 'S (Tengah)', desc: 'Putar irisan tengah depan mengikuti arah F.' }
+      };
+
+      const BASE_FACES = ['R', 'L', 'U', 'D', 'F', 'B'];
+      const VALID_BASES = Object.keys(MOVE_DEFS);
+
+      function parseAlgorithm(str) {
+        const cleaned = (str || '').trim().toUpperCase().replace(/[’`]/g, "'");
+        if (!cleaned) return { moves: [], error: null };
+        const tokens = cleaned.split(/\s+/);
+        const moves = [];
+        for (const t of tokens) {
+          if (!/^([RLUDFBMES])('|2)?$/.test(t)) {
+            return { moves: [], error: `Notasi tidak valid: "${t}"` };
+          }
+          moves.push(t);
+        }
+        return { moves, error: null };
+      }
+
+      function invertMove(move) {
+        if (move.endsWith("'")) return move[0];
+        if (move.endsWith('2')) return move;
+        return move + "'";
+      }
+
+      function moveToTurns(move) {
+        if (move.endsWith('2')) return 2;
+        if (move.endsWith("'")) return 3;
+        return 1;
+      }
+
+      function turnsToMove(base, turns) {
+        const t = ((turns % 4) + 4) % 4;
+        if (t === 0) return null;
+        if (t === 1) return base;
+        if (t === 2) return base + '2';
+        return base + "'";
+      }
+
+      const FACE_AXIS_GROUP = { R: 'x', L: 'x', U: 'y', D: 'y', F: 'z', B: 'z' };
+
+      function simplifyMoves(list) {
+        // Canonical commutative reduction: merges same-face moves AND commutes opposite faces (e.g. R L R' -> L)
+        let seq = list.map(mv => ({ base: mv[0], turns: moveToTurns(mv) }));
+        let changed = true;
+        while (changed) {
+          changed = false;
+          const next = [];
+          for (const cur of seq) {
+            if (cur.turns === 0) { changed = true; continue; }
+            if (next.length && next[next.length - 1].base === cur.base) {
+              next[next.length - 1].turns = (next[next.length - 1].turns + cur.turns) % 4;
+              if (next[next.length - 1].turns === 0) next.pop();
+              changed = true;
+              continue;
+            }
+            if (
+              next.length >= 2 &&
+              FACE_AXIS_GROUP[cur.base] &&
+              FACE_AXIS_GROUP[cur.base] === FACE_AXIS_GROUP[next[next.length - 1].base] &&
+              next[next.length - 2].base === cur.base
+            ) {
+              next[next.length - 2].turns = (next[next.length - 2].turns + cur.turns) % 4;
+              if (next[next.length - 2].turns === 0) {
+                next.splice(next.length - 2, 1);
+              }
+              changed = true;
+              continue;
+            }
+            next.push(cur);
+          }
+          seq = next;
+        }
+        return seq.map(item => turnsToMove(item.base, item.turns)).filter(Boolean);
+      }
+
+      function getMoveDescription(move) {
+        const base = move[0];
+        const def = MOVE_DEFS[base];
+        if (!def) return { title: move, desc: '' };
+        if (move.endsWith("'")) {
+          return { title: `${move} — Berlawanan`, desc: def.desc.replace('searah', 'berlawanan arah') };
+        }
+        if (move.endsWith('2')) {
+          return { title: `${move} — 180°`, desc: `Putar lapisan ${base} setengah putaran penuh.` };
+        }
+        return { title: def.label, desc: def.desc };
+      }
+
+      function generateRandomScramble(len = 20) {
+        const axes = { R: 'x', L: 'x', U: 'y', D: 'y', F: 'z', B: 'z' };
+        const mods = ['', "'", '2'];
+        const seq = [];
+        let lastFace = null, secondLastAxis = null, lastAxis = null;
+        while (seq.length < len) {
+          const f = BASE_FACES[Math.floor(Math.random() * BASE_FACES.length)];
+          const ax = axes[f];
+          if (f === lastFace) continue;
+          if (ax === lastAxis && ax === secondLastAxis) continue;
+          seq.push(f + mods[Math.floor(Math.random() * mods.length)]);
+          secondLastAxis = lastAxis;
+          lastAxis = ax;
+          lastFace = f;
+        }
+        return seq;
+      }
+
+      const PRESETS = [
+        { name: 'Checkerboard', alg: "M2 E2 S2" },
+        { name: 'Cube in Cube', alg: "F L F U' R U F2 L2 U' L' B D' B' L2 U" },
+        { name: 'Sexy ×3', alg: "R U R' U' R U R' U' R U R' U'" },
+        { name: 'Sune', alg: "R U R' U R U2 R'" },
+        { name: 'T-Perm', alg: "R U R' U' R' F R2 U' R' U' R U R' F'" },
+        { name: 'U-Perm', alg: "R U' R U R U R U' R' U' R2" }
+      ];
+
+      // ============================================================
+      // 3. THREE.JS SCENE & GAN 365 STICKERLESS MATTE (WHITE BOTTOM)
+      // ============================================================
+      const stageWrap = document.getElementById('stage-wrap');
+      const canvas = document.getElementById('cube-canvas');
+      const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true });
+      renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+      renderer.outputEncoding = THREE.sRGBEncoding;
+
+      const scene = new THREE.Scene();
+      const camera = new THREE.PerspectiveCamera(38, 1, 0.1, 100);
+
+      let camTheta = Math.PI / 4.2;
+      let camPhi = Math.PI / 3.1;
+      let camRadius = 11.2;
+      let targetTheta = camTheta;
+      let targetPhi = camPhi;
+      let targetRadius = camRadius;
+
+      function updateCameraTransform() {
+        camTheta += (targetTheta - camTheta) * 0.16;
+        camPhi += (targetPhi - camPhi) * 0.16;
+        camRadius += (targetRadius - camRadius) * 0.16;
+        const sinPhi = Math.sin(camPhi);
+        camera.position.set(
+          camRadius * sinPhi * Math.sin(camTheta),
+          camRadius * Math.cos(camPhi),
+          camRadius * sinPhi * Math.cos(camTheta)
+        );
+        camera.lookAt(0, 0, 0);
+      }
+
+      // Balanced contrast lighting for vivid frosted matte finish
+      scene.add(new THREE.AmbientLight(0xffffff, 0.56));
+      const keyLight = new THREE.DirectionalLight(0xfffbf2, 0.90);
+      keyLight.position.set(-6, 12, 8);
+      scene.add(keyLight);
+
+      const fillLight = new THREE.DirectionalLight(0xaad4ff, 0.36);
+      fillLight.position.set(-10, -3, -6);
+      scene.add(fillLight);
+
+      const rimLight = new THREE.DirectionalLight(0xf7decb, 0.34);
+      rimLight.position.set(10, 6, -10);
+      scene.add(rimLight);
+
+      // GAN 356/365 Deeper High-Saturation Matte Palette (WCA z2: White Bottom, Yellow Top, NO logo)
+      const FACE_COLORS = {
+        U: 0xe8be00, // Rich Golden Yellow Matte (Top)
+        D: 0xedf0f5, // Crisp Frosted White Matte (Bottom)
+        R: 0xd94800, // Deep Saturated Burnt Orange Matte (Right)
+        L: 0xb3000f, // Deep Saturated Crimson Red Matte (Left)
+        F: 0x008a32, // Deep Saturated Emerald Green Matte (Front)
+        B: 0x0040b8  // Deep Saturated Royal Blue Matte (Back)
+      };
+
+      const INNER_BODY_COLOR = 0x000000; // Pure Solid Glossy Black
+      const GAN_CORE_COLOR = 0x000000;   // Pure Solid Glossy Black
+
+      const cubeGroup = new THREE.Group();
+      scene.add(cubeGroup);
+
+      function createMatteRoughnessTexture() {
+        const c = document.createElement('canvas');
+        c.width = 128; c.height = 128;
+        const ctx = c.getContext('2d');
+        const img = ctx.createImageData(128, 128);
+        for (let i = 0; i < img.data.length; i += 4) {
+          const grain = 152 + Math.floor(Math.random() * 26);
+          img.data[i] = grain; img.data[i + 1] = grain; img.data[i + 2] = grain; img.data[i + 3] = 255;
+        }
+        ctx.putImageData(img, 0, 0);
+        const tex = new THREE.CanvasTexture(c);
+        tex.wrapS = THREE.RepeatWrapping; tex.wrapT = THREE.RepeatWrapping;
+        return tex;
+      }
+
+      function createHoneycombTexture() {
+        const c = document.createElement('canvas');
+        c.width = 128; c.height = 128;
+        const ctx = c.getContext('2d');
+        ctx.fillStyle = '#181e2c';
+        ctx.fillRect(0, 0, 128, 128);
+        ctx.strokeStyle = 'rgba(255, 255, 255, 0.08)';
+        ctx.lineWidth = 2;
+        const r = 12, h = r * Math.sqrt(3);
+        for (let row = -1; row < 10; row++) {
+          for (let col = -1; col < 10; col++) {
+            const x = col * r * 1.5;
+            const y = row * h + (col % 2 ? h / 2 : 0);
+            ctx.beginPath();
+            for (let i = 0; i < 6; i++) {
+              const ang = (Math.PI / 3) * i;
+              const px = x + r * Math.cos(ang), py = y + r * Math.sin(ang);
+              if (i === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
+            }
+            ctx.closePath(); ctx.stroke();
+          }
+        }
+        const tex = new THREE.CanvasTexture(c);
+        tex.wrapS = THREE.RepeatWrapping; tex.wrapT = THREE.RepeatWrapping;
+        return tex;
+      }
+
+      const matteRoughnessTex = createMatteRoughnessTexture();
+      const honeycombTex = createHoneycombTexture();
+
+      const coreMesh = new THREE.Mesh(
+        new THREE.SphereGeometry(0.95, 24, 18),
+        new THREE.MeshStandardMaterial({ color: 0x000000, roughness: 0.08, metalness: 0.25 })
+      );
+      cubeGroup.add(coreMesh);
+
+      function createRoundedPlaneGeo(size, radius, segments = 4) {
+        const s = size / 2, r = Math.min(radius, s * 0.45);
+        const shape = new THREE.Shape();
+        shape.moveTo(-s + r, -s); shape.lineTo(s - r, -s); shape.quadraticCurveTo(s, -s, s, -s + r);
+        shape.lineTo(s, s - r); shape.quadraticCurveTo(s, s, s - r, s);
+        shape.lineTo(-s + r, s); shape.quadraticCurveTo(-s, s, -s, s - r);
+        shape.lineTo(-s, -s + r); shape.quadraticCurveTo(-s, -s, -s + r, -s);
+        return new THREE.ShapeGeometry(shape, segments);
+      }
+
+      function createExtrudedTileGeo(size, radius, depth = 0.055, bevel = 0.022) {
+        const s = size / 2 - bevel, r = Math.min(radius, s * 0.48);
+        const shape = new THREE.Shape();
+        shape.moveTo(-s + r, -s); shape.lineTo(s - r, -s); shape.quadraticCurveTo(s, -s, s, -s + r);
+        shape.lineTo(s, s - r); shape.quadraticCurveTo(s, s, s - r, s);
+        shape.lineTo(-s + r, s); shape.quadraticCurveTo(-s, s, -s, s - r);
+        shape.lineTo(-s, -s + r); shape.quadraticCurveTo(-s, -s, -s + r, -s);
+        const geo = new THREE.ExtrudeGeometry(shape, { depth, bevelEnabled: true, bevelSegments: 3, steps: 1, bevelSize: bevel, bevelThickness: bevel });
+        geo.translate(0, 0, -depth * 0.85);
+        return geo;
+      }
+
+      function createCustomRoundedTileGeo(size, radii, depth = 0.095, bevel = 0.024) {
+        const s = size / 2 - bevel, maxR = s * 0.92;
+        const rTR = Math.min(radii.tr, maxR), rTL = Math.min(radii.tl, maxR), rBL = Math.min(radii.bl, maxR), rBR = Math.min(radii.br, maxR);
+        const shape = new THREE.Shape();
+        shape.moveTo(-s + rBL, -s); shape.lineTo(s - rBR, -s); shape.quadraticCurveTo(s, -s, s, -s + rBR);
+        shape.lineTo(s, s - rTR); shape.quadraticCurveTo(s, s, s - rTR, s);
+        shape.lineTo(-s + rTL, s); shape.quadraticCurveTo(-s, s, -s, s - rTL);
+        shape.lineTo(-s, -s + rBL); shape.quadraticCurveTo(-s, -s, -s + rBL, -s);
+        const geo = new THREE.ExtrudeGeometry(shape, { depth, bevelEnabled: true, bevelSegments: 4, curveSegments: 8, steps: 1, bevelSize: bevel, bevelThickness: bevel });
+        geo.translate(0, 0, -depth);
+        return geo;
+      }
+
+      function getDirToFaceCenter(faceKey, gx, gy, gz) {
+        switch (faceKey) {
+          case 'F': return { du: -gx, dv: -gy };
+          case 'B': return { du:  gx, dv: -gy };
+          case 'R': return { du:  gz, dv: -gy };
+          case 'L': return { du: -gz, dv: -gy };
+          case 'U': return { du: -gx, dv:  gz };
+          case 'D': return { du: -gx, dv: -gz };
+          default:  return { du: 0, dv: 0 };
+        }
+      }
+
+      const ganGeoCache = {};
+      function getGanTileGeo(faceKey, gx, gy, gz) {
+        const { du, dv } = getDirToFaceCenter(faceKey, gx, gy, gz);
+        const key = `${du},${dv}`;
+        if (ganGeoCache[key]) return ganGeoCache[key];
+
+        let radii;
+        if (du === 0 && dv === 0) {
+          const r = 0.34;
+          radii = { tr: r, tl: r, bl: r, br: r };
+        } else if (du === 0 || dv === 0) {
+          const rIn = 0.30, rOut = 0.045;
+          radii = {
+            tr: (dv > 0 || du > 0) && ((dv > 0 && du === 0) || (du > 0 && dv === 0)) ? rIn : rOut,
+            tl: (dv > 0 || du < 0) && ((dv > 0 && du === 0) || (du < 0 && dv === 0)) ? rIn : rOut,
+            bl: (dv < 0 || du < 0) && ((dv < 0 && du === 0) || (du < 0 && dv === 0)) ? rIn : rOut,
+            br: (dv < 0 || du > 0) && ((dv < 0 && du === 0) || (du > 0 && dv === 0)) ? rIn : rOut
+          };
+        } else {
+          const rIn = 0.36, rOut = 0.042;
+          radii = {
+            tr: (du > 0 && dv > 0) ? rIn : rOut,
+            tl: (du < 0 && dv > 0) ? rIn : rOut,
+            bl: (du < 0 && dv < 0) ? rIn : rOut,
+            br: (du > 0 && dv < 0) ? rIn : rOut
+          };
+        }
+        const isCenter = du === 0 && dv === 0;
+        const geo = createCustomRoundedTileGeo(isCenter ? 0.965 : 0.986, radii, 0.115, 0.022);
+        ganGeoCache[key] = geo;
+        return geo;
+      }
+
+      const bodyGeo = createExtrudedTileGeo(0.84, 0.16, 0.68, 0.06);
+      bodyGeo.center();
+      const stickerBodyGeo = new THREE.BoxGeometry(0.96, 0.96, 0.96);
+      const stickerGeo = createRoundedPlaneGeo(0.84, 0.11, 3);
+
+      const cubies = [];
+      const stickerMeshes = [];
+      let currentStyle = 'stickerless';
+      let explodeFactor = 0;
+
+      function createStickerMat(colorHex) {
+        return new THREE.MeshStandardMaterial({
+          color: colorHex,
+          roughness: currentStyle === 'stickerless' ? 0.56 : 0.24,
+          roughnessMap: currentStyle === 'stickerless' ? matteRoughnessTex : null,
+          metalness: currentStyle === 'stickerless' ? 0.01 : 0.04
+        });
+      }
+
+      // Pure solid glossy black body/interior (all other colored faces remain matte finish)
+      const bodyMat = new THREE.MeshStandardMaterial({
+        color: 0x000000,
+        map: null,
+        roughness: 0.08,
+        metalness: 0.25
+      });
+
+      function buildCube() {
+        cubies.forEach(c => cubeGroup.remove(c));
+        cubies.length = 0;
+        stickerMeshes.length = 0;
+
+        const facesConfig = [
+          { key: 'R', cond: (x) => x === 1,  pos: [0.49, 0, 0],  rot: [0, Math.PI / 2, 0],  norm: new THREE.Vector3(1, 0, 0) },
+          { key: 'L', cond: (x) => x === -1, pos: [-0.49, 0, 0], rot: [0, -Math.PI / 2, 0], norm: new THREE.Vector3(-1, 0, 0) },
+          { key: 'U', cond: (y) => y === 1,  pos: [0, 0.49, 0],  rot: [-Math.PI / 2, 0, 0], norm: new THREE.Vector3(0, 1, 0) },
+          { key: 'D', cond: (y) => y === -1, pos: [0, -0.49, 0], rot: [Math.PI / 2, 0, 0],  norm: new THREE.Vector3(0, -1, 0) },
+          { key: 'F', cond: (z) => z === 1,  pos: [0, 0, 0.49],  rot: [0, 0, 0],           norm: new THREE.Vector3(0, 0, 1) },
+          { key: 'B', cond: (z) => z === -1, pos: [0, 0, -0.49], rot: [0, Math.PI, 0],     norm: new THREE.Vector3(0, 0, -1) }
+        ];
+
+        for (let x = -1; x <= 1; x++) {
+          for (let y = -1; y <= 1; y++) {
+            for (let z = -1; z <= 1; z++) {
+              if (x === 0 && y === 0 && z === 0) continue;
+              const cubie = new THREE.Group();
+              cubie.userData = { gx: x, gy: y, gz: z };
+
+              const body = new THREE.Mesh(currentStyle === 'stickered' ? stickerBodyGeo : bodyGeo, bodyMat);
+              body.userData = { cubie, isBody: true };
+              cubie.add(body);
+
+              facesConfig.forEach(fc => {
+                const match =
+                  (fc.key === 'R' || fc.key === 'L') ? fc.cond(x) :
+                  (fc.key === 'U' || fc.key === 'D') ? fc.cond(y) : fc.cond(z);
+                if (match) {
+                  const pieceGanGeo = getGanTileGeo(fc.key, x, y, z);
+                  const sMesh = new THREE.Mesh(
+                    currentStyle === 'stickered' ? stickerGeo : pieceGanGeo,
+                    createStickerMat(FACE_COLORS[fc.key])
+                  );
+                  const dist = currentStyle === 'stickered' ? 0.49 : 0.478;
+                  sMesh.position.set(
+                    fc.pos[0] === 0 ? 0 : Math.sign(fc.pos[0]) * dist,
+                    fc.pos[1] === 0 ? 0 : Math.sign(fc.pos[1]) * dist,
+                    fc.pos[2] === 0 ? 0 : Math.sign(fc.pos[2]) * dist
+                  );
+                  sMesh.rotation.set(fc.rot[0], fc.rot[1], fc.rot[2]);
+                  sMesh.userData = { cubie, faceKey: fc.key, localNormal: fc.norm.clone(), ganGeo: pieceGanGeo, basePos: fc.pos };
+                  cubie.add(sMesh);
+                  stickerMeshes.push(sMesh);
+                }
+              });
+
+              cubie.position.set(x * (1 + explodeFactor), y * (1 + explodeFactor), z * (1 + explodeFactor));
+              cubeGroup.add(cubie);
+              cubies.push(cubie);
+            }
+          }
+        }
+      }
+
+      function applyExplodePositions() {
+        cubies.forEach(c => {
+          const { gx, gy, gz } = c.userData;
+          c.position.set(gx * (1 + explodeFactor), gy * (1 + explodeFactor), gz * (1 + explodeFactor));
+        });
+      }
+
+      function applyCubeStyle(style) {
+        currentStyle = style;
+        const dist = style === 'stickered' ? 0.49 : 0.478;
+        stickerMeshes.forEach(m => {
+          m.geometry = style === 'stickered' ? stickerGeo : m.userData.ganGeo;
+          const bp = m.userData.basePos;
+          m.position.set(
+            bp[0] === 0 ? 0 : Math.sign(bp[0]) * dist,
+            bp[1] === 0 ? 0 : Math.sign(bp[1]) * dist,
+            bp[2] === 0 ? 0 : Math.sign(bp[2]) * dist
+          );
+          m.material.roughness = style === 'stickerless' ? 0.62 : 0.24;
+          m.material.roughnessMap = style === 'stickerless' ? matteRoughnessTex : null;
+          m.material.metalness = style === 'stickerless' ? 0.01 : 0.04;
+          m.material.needsUpdate = true;
+        });
+        cubies.forEach(c => {
+          c.children.forEach(ch => {
+            if (ch.userData && ch.userData.isBody) {
+              ch.geometry = style === 'stickered' ? stickerBodyGeo : bodyGeo;
+            }
+          });
+        });
+        bodyMat.color.setHex(0x000000);
+        bodyMat.map = null;
+        bodyMat.roughness = 0.08;
+        bodyMat.metalness = 0.25;
+        bodyMat.needsUpdate = true;
+      }
+
+      buildCube();
+
+      // ============================================================
+      // 4. FLOATING 3D FACE ANNOTATION LABELS
+      // ============================================================
+      const labelsLayer = document.getElementById('face-labels-layer');
+      let showLabels = false;
+      const FACE_ANCHORS = [
+        { text: 'U', pos: new THREE.Vector3(0, 2.08, 0) },
+        { text: 'D', pos: new THREE.Vector3(0, -2.08, 0) },
+        { text: 'R', pos: new THREE.Vector3(2.08, 0, 0) },
+        { text: 'L', pos: new THREE.Vector3(-2.08, 0, 0) },
+        { text: 'F', pos: new THREE.Vector3(0, 0, 2.08) },
+        { text: 'B', pos: new THREE.Vector3(0, 0, -2.08) }
+      ];
+      const labelEls = FACE_ANCHORS.map(a => {
+        const el = document.createElement('div');
+        el.className = 'face-label';
+        el.textContent = a.text;
+        labelsLayer.appendChild(el);
+        return { el, pos: a.pos };
+      });
+
+      function updateFaceLabels() {
+        if (!showLabels) {
+          labelEls.forEach(({ el }) => (el.style.opacity = '0'));
+          return;
+        }
+        const w = stageWrap.clientWidth, h = stageWrap.clientHeight;
+        const scale = 1 + explodeFactor * 0.65;
+        labelEls.forEach(({ el, pos }) => {
+          const v = pos.clone().multiplyScalar(scale).project(camera);
+          if (v.z > 1) { el.style.opacity = '0'; return; }
+          el.style.left = `${(v.x * 0.5 + 0.5) * w}px`;
+          el.style.top = `${(-v.y * 0.5 + 0.5) * h}px`;
+          el.style.opacity = v.z > 0.94 ? '0.45' : '0.92';
+        });
+      }
+
+      // ============================================================
+      // 5. ROTATION ENGINE (Pivot + Quaternion Snap)
+      // ============================================================
+      let moveQueue = [];
+      let isAnimating = false;
+      let animDuration = 240;
+      let activeAnim = null;
+
+      let moveHistory = [];
+      let solutionSteps = [];
+      let solutionIndex = 0;
+      let isAutoPlaying = false;
+      let autoPlayTimer = null;
+
+      function easeOutBack(t) {
+        const c1 = 1.05, c3 = c1 + 1;
+        return 1 + c3 * Math.pow(t - 1, 3) + c1 * Math.pow(t - 1, 2);
+      }
+
+      function snapAxis(val) {
+        return Math.max(-1, Math.min(1, Math.round(val)));
+      }
+
+      function snapQuaternion(q) {
+        const m = new THREE.Matrix4().makeRotationFromQuaternion(q);
+        const e = m.elements;
+        for (let i = 0; i < 12; i++) {
+          if (i === 3 || i === 7 || i === 11) continue;
+          e[i] = Math.abs(e[i]) < 0.35 ? 0 : Math.sign(e[i]);
+        }
+        q.setFromRotationMatrix(m);
+        q.normalize();
+      }
+
+      function getSliceCubies(axis, coord) {
+        return cubies.filter(c => {
+          const val = axis === 'x' ? c.userData.gx : axis === 'y' ? c.userData.gy : c.userData.gz;
+          return val === coord;
+        });
+      }
+
+      function attachLegacy(parent, child) {
+        parent.updateMatrixWorld(true);
+        child.updateMatrixWorld(true);
+        const inv = new THREE.Matrix4().copy(parent.matrixWorld).invert();
+        child.matrix.premultiply(inv);
+        child.matrix.decompose(child.position, child.quaternion, child.scale);
+        parent.add(child);
+      }
+
+      function finishPivot(pivot, affected, axis, targetAngle) {
+        pivot.rotation[axis] = targetAngle;
+        pivot.updateMatrixWorld(true);
+        affected.forEach(c => {
+          const wp = new THREE.Vector3(), wq = new THREE.Quaternion();
+          c.getWorldPosition(wp); c.getWorldQuaternion(wq);
+          cubeGroup.add(c);
+          snapQuaternion(wq);
+          c.quaternion.copy(wq);
+          const inv = 1 / (1 + explodeFactor);
+          const gx = snapAxis(wp.x * inv), gy = snapAxis(wp.y * inv), gz = snapAxis(wp.z * inv);
+          c.userData.gx = gx; c.userData.gy = gy; c.userData.gz = gz;
+          c.position.set(gx * (1 + explodeFactor), gy * (1 + explodeFactor), gz * (1 + explodeFactor));
+        });
+        cubeGroup.remove(pivot);
+      }
+
+      function applyMoveInstant(move) {
+        const def = MOVE_DEFS[move[0]];
+        if (!def) return;
+        const mult = move.endsWith("'") ? -1 : move.endsWith('2') ? 2 : 1;
+        const pivot = new THREE.Group();
+        cubeGroup.add(pivot);
+        const affected = getSliceCubies(def.axis, def.coord);
+        affected.forEach(c => attachLegacy(pivot, c));
+        finishPivot(pivot, affected, def.axis, def.angle * mult);
+      }
+
+      function enqueueMoves(moves, options = {}) {
+        const { recordHistory = true, customDuration = null, onAllDone = null, celebrateOnSolve = true } = options;
+        moves.forEach((mv, idx) => {
+          moveQueue.push({
+            move: mv,
+            recordHistory,
+            duration: customDuration,
+            celebrateOnSolve,
+            onDone: () => { if (idx === moves.length - 1 && onAllDone) onAllDone(); }
+          });
+        });
+        processNextMove();
+      }
+
+      function processNextMove() {
+        if (isAnimating || moveQueue.length === 0) return;
+        const job = moveQueue.shift();
+        const def = MOVE_DEFS[job.move[0]];
+        if (!def) { processNextMove(); return; }
+        const mult = job.move.endsWith("'") ? -1 : job.move.endsWith('2') ? 2 : 1;
+
+        isAnimating = true;
+        showMoveToast(job.move);
+        updateActiveMoveMeaning(job.move);
+        playTurnSound(false);
+
+        const pivot = new THREE.Group();
+        cubeGroup.add(pivot);
+        const affected = getSliceCubies(def.axis, def.coord);
+        affected.forEach(c => attachLegacy(pivot, c));
+
+        activeAnim = {
+          pivot, affected, axis: def.axis,
+          targetAngle: def.angle * mult,
+          startTime: performance.now(),
+          duration: job.duration || animDuration,
+          job
+        };
+      }
+
+      function isSolved() {
+        const groups = { px: null, nx: null, py: null, ny: null, pz: null, nz: null };
+        const wn = new THREE.Vector3(), q = new THREE.Quaternion();
+        for (const sm of stickerMeshes) {
+          sm.getWorldQuaternion(q);
+          wn.copy(sm.userData.localNormal).applyQuaternion(q);
+          const ax = Math.abs(wn.x), ay = Math.abs(wn.y), az = Math.abs(wn.z);
+          const key = (ax > ay && ax > az) ? (wn.x > 0 ? 'px' : 'nx') : (ay > ax && ay > az) ? (wn.y > 0 ? 'py' : 'ny') : (wn.z > 0 ? 'pz' : 'nz');
+          const c = sm.userData.faceKey;
+          if (groups[key] === null) groups[key] = c;
+          else if (groups[key] !== c) return false;
+        }
+        return true;
+      }
+
+      function updateStatusBadge(celebrate = false) {
+        const solved = isSolved();
+        const badge = document.getElementById('status-badge');
+        if (solved) {
+          badge.textContent = 'SOLVED';
+          badge.className = 'text-[9px] font-bold uppercase tracking-wider px-1.5 py-0.5 rounded bg-emerald-500/20 text-emerald-300 border border-emerald-400/30';
+          if (typeof syncQuickSolveButton === 'function') syncQuickSolveButton();
+          if (celebrate) {
+            playTurnSound(true);
+            if (typeof confetti === 'function') {
+              confetti({ particleCount: 75, spread: 70, origin: { y: 0.55 } });
+            }
+          }
+        } else {
+          badge.textContent = 'TERACAK';
+          badge.className = 'text-[9px] font-bold uppercase tracking-wider px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-300 border border-amber-400/30';
+        }
+      }
+
+      let toastTimer = null;
+      function showMoveToast(text) {
+        const el = document.getElementById('move-toast');
+        el.textContent = text;
+        el.style.opacity = '1';
+        clearTimeout(toastTimer);
+        toastTimer = setTimeout(() => { el.style.opacity = '0'; }, 600);
+      }
+
+      function updateActiveMoveMeaning(move) {
+        const info = getMoveDescription(move);
+        document.getElementById('move-meaning-title').textContent = info.title;
+        document.getElementById('move-meaning-desc').textContent = info.desc;
+      }
+
+      // ============================================================
+      // 6. CAMERA-RELATIVE FRONT ORIENTATION & POINTER CONTROLS
+      // ============================================================
+      const FRONT_LABELS = {
+        F: { name: 'Hijau',  color: '#008a32' },
+        R: { name: 'Oranye', color: '#d94800' },
+        B: { name: 'Biru',   color: '#0040b8' },
+        L: { name: 'Merah',  color: '#b3000f' }
+      };
+
+      const CAMERA_FACE_MAP = {
+        F: { F: 'F', B: 'B', R: 'R', L: 'L', U: 'U', D: 'D' },
+        R: { F: 'R', B: 'L', R: 'B', L: 'F', U: 'U', D: 'D' },
+        B: { F: 'B', B: 'F', R: 'L', L: 'R', U: 'U', D: 'D' },
+        L: { F: 'L', B: 'R', R: 'F', L: 'B', U: 'U', D: 'D' }
+      };
+
+      function getDominantFrontKey() {
+        const cx = camera.position.x, cz = camera.position.z;
+        if (Math.abs(cz) >= Math.abs(cx)) return cz >= 0 ? 'F' : 'B';
+        return cx >= 0 ? 'R' : 'L';
+      }
+
+      function resolveCameraRelativeMove(mv) {
+        const base = mv[0], mod = mv.slice(1);
+        const fk = getDominantFrontKey();
+        return ((CAMERA_FACE_MAP[fk] && CAMERA_FACE_MAP[fk][base]) || base) + mod;
+      }
+
+      const raycaster = new THREE.Raycaster();
+      const pointerNDC = new THREE.Vector2();
+      let pointerDown = false, pointerMode = null, startX = 0, startY = 0, lastX = 0, lastY = 0, hitInfo = null;
+
+      function getNDC(cx, cy) {
+        const rect = canvas.getBoundingClientRect();
+        return { x: ((cx - rect.left) / rect.width) * 2 - 1, y: -((cy - rect.top) / rect.height) * 2 + 1 };
+      }
+
+      canvas.addEventListener('pointerdown', (e) => {
+        initAudio();
+        pointerDown = true;
+        startX = lastX = e.clientX;
+        startY = lastY = e.clientY;
+        hitInfo = null;
+        if (!isAnimating && moveQueue.length === 0) {
+          const ndc = getNDC(e.clientX, e.clientY);
+          pointerNDC.set(ndc.x, ndc.y);
+          raycaster.setFromCamera(pointerNDC, camera);
+          const hits = raycaster.intersectObjects(stickerMeshes, false);
+          if (hits.length > 0) { pointerMode = 'slice'; hitInfo = hits[0]; return; }
+        }
+        pointerMode = 'orbit';
+      });
+
+      window.addEventListener('pointermove', (e) => {
+        if (!pointerDown) return;
+        const dx = e.clientX - lastX, dy = e.clientY - lastY;
+        lastX = e.clientX; lastY = e.clientY;
+        if (pointerMode === 'orbit') {
+          targetTheta -= dx * 0.008;
+          targetPhi = Math.max(0.22, Math.min(Math.PI - 0.22, targetPhi - dy * 0.008));
+        } else if (pointerMode === 'slice' && hitInfo) {
+          if (Math.hypot(e.clientX - startX, e.clientY - startY) > 22) {
+            triggerSliceSwipe(hitInfo, e.clientX - startX, e.clientY - startY);
+            pointerDown = false; pointerMode = null; hitInfo = null;
+          }
+        }
+      });
+
+      window.addEventListener('pointerup', () => { pointerDown = false; pointerMode = null; hitInfo = null; });
+      canvas.addEventListener('wheel', (e) => {
+        e.preventDefault();
+        targetRadius = Math.max(5.5, Math.min(16, targetRadius + e.deltaY * 0.006));
+      }, { passive: false });
+
+      function triggerSliceSwipe(hit, dx, dy) {
+        const cubie = hit.object.userData.cubie;
+        if (!cubie) return;
+        const q = new THREE.Quaternion();
+        hit.object.getWorldQuaternion(q);
+        const faceNorm = hit.object.userData.localNormal.clone().applyQuaternion(q).round();
+        const camRight = new THREE.Vector3(1, 0, 0).applyQuaternion(camera.quaternion);
+        const camUp = new THREE.Vector3(0, 1, 0).applyQuaternion(camera.quaternion);
+        const dragWorld = camRight.multiplyScalar(dx).add(camUp.multiplyScalar(-dy)).normalize();
+        const rotAxis = new THREE.Vector3().crossVectors(faceNorm, dragWorld);
+        const ax = Math.abs(rotAxis.x), ay = Math.abs(rotAxis.y), az = Math.abs(rotAxis.z);
+
+        let axis = 'x', sign = 1, coord = 0;
+        if (ax >= ay && ax >= az) { axis = 'x'; sign = Math.sign(rotAxis.x) || 1; coord = cubie.userData.gx; }
+        else if (ay >= ax && ay >= az) { axis = 'y'; sign = Math.sign(rotAxis.y) || 1; coord = cubie.userData.gy; }
+        else { axis = 'z'; sign = Math.sign(rotAxis.z) || 1; coord = cubie.userData.gz; }
+
+        const base = axis === 'x' ? (coord === 1 ? 'R' : coord === -1 ? 'L' : 'M')
+          : axis === 'y' ? (coord === 1 ? 'U' : coord === -1 ? 'D' : 'E')
+          : (coord === 1 ? 'F' : coord === -1 ? 'B' : 'S');
+        const mv = Math.sign(MOVE_DEFS[base].angle) === sign ? base : base + "'";
+        pauseAutoPlay();
+        enqueueMoves([mv], { recordHistory: true });
+      }
+
+      window.addEventListener('keydown', (e) => {
+        if (e.target && (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA')) return;
+        const key = e.key.toUpperCase();
+        if (VALID_BASES.includes(key)) {
+          e.preventDefault();
+          pauseAutoPlay();
+          const raw = e.shiftKey ? key + "'" : key;
+          enqueueMoves([['U','D','L','R','F','B'].includes(key) ? resolveCameraRelativeMove(raw) : raw], { recordHistory: true });
+        } else if (key === ' ') {
+          e.preventDefault();
+          if (solutionSteps.length > 0) toggleAutoPlay();
+        }
+      });
+
+      // ============================================================
+      // 7. SOLVER LOGIC
+      // ============================================================
+      function computeSolutionFromHistory() {
+        return simplifyMoves(moveHistory).reverse().map(invertMove);
+      }
+
+      function renderSolverUI() {
+        const container = document.getElementById('solution-steps-container');
+        const label = document.getElementById('solver-progress-label');
+        const bar = document.getElementById('solver-progress-bar');
+        const btnPrev = document.getElementById('btn-step-prev');
+        const btnPlay = document.getElementById('btn-step-play');
+        const btnNext = document.getElementById('btn-step-next');
+        const btnAll = document.getElementById('btn-solve-all');
+
+        const total = solutionSteps.length;
+        label.textContent = `${solutionIndex} / ${total}`;
+
+        if (total === 0) {
+          bar.style.width = isSolved() ? '100%' : '0%';
+          container.innerHTML = `<span class="text-[10px] text-slate-500 italic">${isSolved() ? 'Kubus sudah Solved.' : 'Klik "Hitung Solusi ke Solved".'}</span>`;
+          btnPrev.disabled = btnPlay.disabled = btnNext.disabled = btnAll.disabled = true;
+          return;
+        }
+
+        bar.style.width = `${Math.round((solutionIndex / total) * 100)}%`;
+        btnPrev.disabled = solutionIndex <= 0;
+        btnNext.disabled = btnPlay.disabled = btnAll.disabled = solutionIndex >= total;
+        btnPlay.textContent = isAutoPlaying ? '⏸ Pause' : (solutionIndex >= total ? '✓ Selesai' : '▶ Play');
+
+        container.innerHTML = solutionSteps.map((mv, i) => {
+          let cls = 'px-1.5 py-0.5 rounded text-[10px] font-mono font-bold border transition cursor-pointer ';
+          if (i < solutionIndex) cls += 'bg-emerald-500/15 border-emerald-500/35 text-emerald-300 opacity-65';
+          else if (i === solutionIndex) cls += 'bg-sky-500 text-slate-950 border-sky-300 scale-105';
+          else cls += 'bg-slate-800/80 border-slate-700 text-slate-200 hover:border-sky-400/50';
+          return `<button type="button" data-step-idx="${i}" class="${cls}">${mv}</button>`;
+        }).join('');
+
+        container.querySelectorAll('[data-step-idx]').forEach(btn => {
+          btn.addEventListener('click', () => updateActiveMoveMeaning(solutionSteps[Number(btn.dataset.stepIdx)]));
+        });
+        syncQuickSolveButton();
+      }
+
+      function syncQuickSolveButton() {
+        const qSolve = document.getElementById('btn-quick-solve');
+        if (!qSolve) return;
+        if (isAutoPlaying) {
+          qSolve.textContent = 'Pause';
+          qSolve.className = 'btn-solve-playful is-paused';
+        } else {
+          qSolve.textContent = 'Solve!';
+          qSolve.className = 'btn-solve-playful';
+        }
+      }
+
+      function pauseAutoPlay() {
+        isAutoPlaying = false;
+        if (autoPlayTimer) { clearTimeout(autoPlayTimer); autoPlayTimer = null; }
+        renderSolverUI();
+        syncQuickSolveButton();
+      }
+
+      function stepForward() {
+        if (isAnimating || solutionIndex >= solutionSteps.length) { pauseAutoPlay(); return; }
+        const mv = solutionSteps[solutionIndex++];
+        renderSolverUI();
+        enqueueMoves([mv], {
+          recordHistory: true,
+          onAllDone: () => {
+            if (solutionIndex >= solutionSteps.length) pauseAutoPlay();
+            else if (isAutoPlaying) autoPlayTimer = setTimeout(stepForward, 120);
+          }
+        });
+      }
+
+      function stepBackward() {
+        if (isAnimating || solutionIndex <= 0) return;
+        pauseAutoPlay();
+        solutionIndex--;
+        renderSolverUI();
+        enqueueMoves([invertMove(solutionSteps[solutionIndex])], { recordHistory: true, celebrateOnSolve: false });
+      }
+
+      function toggleAutoPlay() {
+        if (isAutoPlaying) pauseAutoPlay();
+        else if (solutionIndex < solutionSteps.length) { isAutoPlaying = true; renderSolverUI(); stepForward(); }
+      }
+
+      // ============================================================
+      // 8. UI WIRING (Blender Panel Toggle, Accordions, Controls)
+      // ============================================================
+      const vtabWrapper = document.getElementById('vtab-wrapper');
+      const gearBtn = document.getElementById('gear-toggle-btn');
+      const blurBackdrop = document.getElementById('panel-blur-backdrop');
+      const drawerTitle = document.getElementById('drawer-title');
+      const TAB_TITLES = { tampilan: 'TAMPILAN', acak: 'SCRAMBLE!', solusi: 'SOLVE!' };
+      let activeVTab = 'acak';
+
+      function openSidePanel(tab = activeVTab || 'acak') {
+        activeVTab = tab;
+        drawerTitle.textContent = TAB_TITLES[tab] || tab.toUpperCase();
+        document.querySelectorAll('.vtab-btn').forEach(b => {
+          b.classList.toggle('active', b.dataset.vtab === tab);
+        });
+        document.querySelectorAll('.vtab-pane').forEach(p => {
+          p.classList.toggle('hidden', p.id !== 'pane-' + tab);
+        });
+        vtabWrapper.classList.add('expanded');
+        blurBackdrop.classList.add('open');
+        document.body.classList.add('panel-open');
+        if (tab === 'solusi') renderSolverUI();
+      }
+
+      function closeSidePanel() {
+        vtabWrapper.classList.remove('expanded');
+        blurBackdrop.classList.remove('open');
+        document.body.classList.remove('panel-open');
+      }
+
+      // Expand when hovering or clicking the Gear Settings button
+      gearBtn.addEventListener('mouseenter', () => openSidePanel(activeVTab));
+      gearBtn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        openSidePanel(activeVTab);
+      });
+
+      // Switch tabs cleanly inside the open panel
+      document.querySelectorAll('.vtab-btn').forEach(btn => {
+        btn.addEventListener('click', () => openSidePanel(btn.dataset.vtab));
+      });
+
+      // Close via chevron button or clicking outside the side panel (on blur backdrop)
+      document.getElementById('btn-collapse-drawer').addEventListener('click', closeSidePanel);
+      blurBackdrop.addEventListener('click', closeSidePanel);
+
+      // Background swatches
+      const BG_PRESETS = {
+        nordic: 'linear-gradient(115deg, #0D1B2A 0%, #1B263B 26%, #415A77 56%, #778DA9 80%, #E0E1DD 100%)',
+        midnight: '#0D1B2A',
+        oxford: '#1B263B',
+        gunmetal: '#353E43'
+      };
+      document.querySelectorAll('.bg-swatch').forEach(sw => {
+        sw.addEventListener('click', () => {
+          document.querySelectorAll('.bg-swatch').forEach(s => s.classList.remove('active'));
+          sw.classList.add('active');
+          stageWrap.style.background = BG_PRESETS[sw.dataset.bg] || BG_PRESETS.navy;
+        });
+      });
+
+      // Sculpted Glassmorphism Hitbox Zones (Camera-Relative Front)
+      document.querySelectorAll('#radial-controls [data-move]').forEach(btn => {
+        const trigger = () => {
+          initAudio();
+          pauseAutoPlay();
+          btn.classList.add('is-active');
+          setTimeout(() => btn.classList.remove('is-active'), 260);
+          enqueueMoves([resolveCameraRelativeMove(btn.dataset.move)], { recordHistory: true });
+        };
+        btn.addEventListener('click', trigger);
+        btn.addEventListener('keydown', (e) => {
+          if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); trigger(); }
+        });
+      });
+
+      // Presets
+      const presetList = document.getElementById('preset-list');
+      PRESETS.forEach(p => {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'text-left px-2 py-1.5 rounded bg-slate-950/75 hover:bg-indigo-500/20 border border-slate-800 hover:border-indigo-400/40 transition';
+        btn.innerHTML = `<div class="text-[10px] font-bold text-slate-100 truncate">${p.name}</div>`;
+        btn.addEventListener('click', () => {
+          document.getElementById('custom-alg-input').value = p.alg;
+          document.getElementById('alg-error').classList.add('hidden');
+          const { moves } = parseAlgorithm(p.alg);
+          if (moves.length) {
+            pauseAutoPlay();
+            solutionSteps = []; solutionIndex = 0;
+            document.getElementById('last-scramble-text').textContent = moves.join(' ');
+            enqueueMoves(moves, { recordHistory: true, customDuration: 150, celebrateOnSolve: false });
+          }
+        });
+        presetList.appendChild(btn);
+      });
+
+      // Scramble
+      const scrambleSlider = document.getElementById('scramble-len');
+      scrambleSlider.addEventListener('input', () => {
+        document.getElementById('scramble-len-val').textContent = scrambleSlider.value;
+      });
+
+      document.getElementById('btn-scramble-anim').addEventListener('click', () => {
+        initAudio(); pauseAutoPlay();
+        const seq = generateRandomScramble(Number(scrambleSlider.value));
+        document.getElementById('last-scramble-text').textContent = seq.join(' ');
+        solutionSteps = []; solutionIndex = 0;
+        enqueueMoves(seq, { recordHistory: true, customDuration: 95, celebrateOnSolve: false });
+      });
+
+      document.getElementById('btn-scramble-instant').addEventListener('click', () => {
+        initAudio();
+        if (isAnimating) return;
+        pauseAutoPlay();
+        const seq = generateRandomScramble(Number(scrambleSlider.value));
+        document.getElementById('last-scramble-text').textContent = seq.join(' ');
+        seq.forEach(mv => { applyMoveInstant(mv); moveHistory.push(mv); });
+        solutionSteps = []; solutionIndex = 0;
+        updateStatusBadge(false);
+        renderSolverUI();
+        playTurnSound(false);
+      });
+
+      document.getElementById('btn-copy-scramble').addEventListener('click', () => {
+        const text = document.getElementById('last-scramble-text').textContent;
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+          navigator.clipboard.writeText(text).catch(() => fallbackCopy(text));
+        } else fallbackCopy(text);
+        const btn = document.getElementById('btn-copy-scramble');
+        btn.textContent = 'OK';
+        setTimeout(() => (btn.textContent = 'Salin'), 1200);
+      });
+
+      function fallbackCopy(text) {
+        const ta = document.createElement('textarea');
+        ta.value = text; document.body.appendChild(ta); ta.select();
+        try { document.execCommand('copy'); } catch (_) {}
+        document.body.removeChild(ta);
+      }
+
+      document.getElementById('btn-run-alg').addEventListener('click', () => {
+        initAudio();
+        const { moves, error } = parseAlgorithm(document.getElementById('custom-alg-input').value);
+        const errEl = document.getElementById('alg-error');
+        if (error) { errEl.textContent = error; errEl.classList.remove('hidden'); return; }
+        errEl.classList.add('hidden');
+        if (!moves.length) return;
+        pauseAutoPlay();
+        solutionSteps = []; solutionIndex = 0;
+        document.getElementById('last-scramble-text').textContent = moves.join(' ');
+        enqueueMoves(moves, { recordHistory: true, customDuration: 180 });
+      });
+
+      document.getElementById('btn-reset-solved').addEventListener('click', () => {
+        initAudio(); pauseAutoPlay(); moveQueue = [];
+        if (activeAnim) {
+          finishPivot(activeAnim.pivot, activeAnim.affected, activeAnim.axis, activeAnim.targetAngle);
+          activeAnim = null; isAnimating = false;
+        }
+        moveHistory = []; solutionSteps = []; solutionIndex = 0;
+        document.getElementById('last-scramble-text').textContent = '-';
+        buildCube();
+        updateStatusBadge(false);
+        renderSolverUI();
+        showMoveToast('SOLVED');
+      });
+
+      // Bottom-Right Quick Buttons: Scramble! & Smart Solve! / Pause / Recalculate
+      document.getElementById('btn-quick-scramble').addEventListener('click', () => {
+        initAudio();
+        pauseAutoPlay();
+        moveQueue = [];
+        const len = Number(scrambleSlider.value) || 20;
+        const seq = generateRandomScramble(len);
+        document.getElementById('last-scramble-text').textContent = seq.join(' ');
+        solutionSteps = [];
+        solutionIndex = 0;
+        renderSolverUI();
+        enqueueMoves(seq, { recordHistory: true, customDuration: 90, celebrateOnSolve: false });
+      });
+
+      document.getElementById('btn-quick-solve').addEventListener('click', () => {
+        initAudio();
+        // If currently solving: pause cleanly immediately after current turn
+        if (isAutoPlaying) {
+          isAutoPlaying = false;
+          if (autoPlayTimer) { clearTimeout(autoPlayTimer); autoPlayTimer = null; }
+          moveQueue = [];
+          renderSolverUI();
+          showMoveToast('PAUSED');
+          return;
+        }
+        // Otherwise: recalculate efficient solution from CURRENT cube position and animate to Solved
+        if (isSolved()) {
+          showMoveToast('SOLVED');
+          updateStatusBadge(false);
+          return;
+        }
+        if (isAnimating) {
+          moveQueue = [];
+        }
+        solutionSteps = computeSolutionFromHistory();
+        solutionIndex = 0;
+        if (solutionSteps.length === 0) {
+          showMoveToast('SOLVED');
+          return;
+        }
+        isAutoPlaying = true;
+        renderSolverUI();
+        updateActiveMoveMeaning(solutionSteps[0]);
+        if (!isAnimating) {
+          stepForward();
+        } else {
+          autoPlayTimer = setTimeout(stepForward, 140);
+        }
+      });
+
+      // Solver buttons
+      document.getElementById('btn-generate-solution').addEventListener('click', () => {
+        pauseAutoPlay();
+        solutionSteps = computeSolutionFromHistory();
+        solutionIndex = 0;
+        renderSolverUI();
+        if (solutionSteps.length > 0) updateActiveMoveMeaning(solutionSteps[0]);
+      });
+      document.getElementById('btn-step-next').addEventListener('click', stepForward);
+      document.getElementById('btn-step-prev').addEventListener('click', stepBackward);
+      document.getElementById('btn-step-play').addEventListener('click', toggleAutoPlay);
+      document.getElementById('btn-solve-all').addEventListener('click', () => {
+        if (solutionIndex >= solutionSteps.length || isAnimating) return;
+        pauseAutoPlay();
+        const rem = solutionSteps.slice(solutionIndex);
+        solutionIndex = solutionSteps.length;
+        renderSolverUI();
+        enqueueMoves(rem, { recordHistory: true, customDuration: 110 });
+      });
+
+      // Display Controls inside Side Panel
+      const btnLabels = document.getElementById('btn-toggle-labels');
+      btnLabels.addEventListener('click', () => {
+        showLabels = !showLabels;
+        btnLabels.textContent = showLabels ? 'Label: Aktif' : 'Label: Mati';
+        btnLabels.className = showLabels
+          ? 'py-2 px-2 rounded-lg bg-sky-500/15 hover:bg-sky-500/25 text-[11px] font-semibold text-sky-200 border border-sky-400/50 transition'
+          : 'py-2 px-2 rounded-lg bg-slate-800/80 hover:bg-slate-700 text-[11px] font-semibold text-slate-200 border border-slate-700/80 transition';
+      });
+
+      const btnSound = document.getElementById('btn-toggle-sound');
+      btnSound.addEventListener('click', () => {
+        soundEnabled = !soundEnabled;
+        btnSound.textContent = soundEnabled ? 'Suara: Aktif' : 'Suara: Mati';
+        btnSound.className = soundEnabled
+          ? 'py-2 px-2 rounded-lg bg-sky-500/15 hover:bg-sky-500/25 text-[11px] font-semibold text-sky-200 border border-sky-400/50 transition'
+          : 'py-2 px-2 rounded-lg bg-slate-800/80 hover:bg-slate-700 text-[11px] font-semibold text-slate-200 border border-slate-700/80 transition';
+      });
+
+      document.getElementById('btn-reset-cam').addEventListener('click', () => {
+        targetTheta = Math.PI / 4.2; targetPhi = Math.PI / 3.1; targetRadius = 11.2;
+      });
+
+      document.querySelectorAll('.style-btn').forEach(btn => {
+        btn.addEventListener('click', () => {
+          document.querySelectorAll('.style-btn').forEach(b => {
+            b.className = 'style-btn py-2 px-2 rounded-lg bg-slate-800/80 hover:bg-slate-700 text-[11px] font-semibold text-slate-300 border border-slate-700/80 transition';
+          });
+          btn.className = 'style-btn py-2 px-2 rounded-lg bg-sky-500/15 text-[11px] font-semibold text-sky-200 border border-sky-400/50 transition';
+          applyCubeStyle(btn.dataset.style);
+        });
+      });
+
+      const speedSlider = document.getElementById('anim-speed');
+      speedSlider.addEventListener('input', () => {
+        animDuration = Number(speedSlider.value);
+        document.getElementById('speed-val').textContent = `${animDuration} ms`;
+      });
+
+      const explodeSlider = document.getElementById('explode-slider');
+      explodeSlider.addEventListener('input', () => {
+        const pct = Number(explodeSlider.value);
+        explodeFactor = pct / 100;
+        document.getElementById('explode-val').textContent = `${pct}%`;
+        if (!isAnimating) applyExplodePositions();
+      });
+
+      // Bloom Control
+      const bloomGlow = document.getElementById('bloom-glow');
+      const bloomSlider = document.getElementById('bloom-slider');
+      bloomSlider.addEventListener('input', () => {
+        const pct = Number(bloomSlider.value);
+        document.getElementById('bloom-val').textContent = `${pct}%`;
+        bloomGlow.style.opacity = String((pct / 100) * 0.85);
+        canvas.style.filter = pct > 0 ? `drop-shadow(0 0 ${Math.round(pct * 0.22)}px rgba(224,232,255,${(pct / 100 * 0.28).toFixed(2)}))` : 'none';
+      });
+
+      // ============================================================
+      // 9. RESIZE & MAIN LOOP
+      // ============================================================
+      function handleResize() {
+        const w = Math.max(1, stageWrap.clientWidth);
+        const h = Math.max(1, stageWrap.clientHeight);
+        renderer.setSize(w, h, false);
+        camera.aspect = w / h;
+        if (w < 600 && targetRadius < 11.4) targetRadius = 11.8;
+        camera.updateProjectionMatrix();
+      }
+      window.addEventListener('resize', handleResize);
+      handleResize();
+
+      function animate(now) {
+        requestAnimationFrame(animate);
+
+        if (activeAnim) {
+          const progress = Math.min(1, (now - activeAnim.startTime) / activeAnim.duration);
+          const eased = activeAnim.duration < 130 ? (1 - Math.pow(1 - progress, 3)) : easeOutBack(progress);
+          activeAnim.pivot.rotation[activeAnim.axis] = activeAnim.targetAngle * eased;
+          if (progress >= 1) {
+            const job = activeAnim.job;
+            finishPivot(activeAnim.pivot, activeAnim.affected, activeAnim.axis, activeAnim.targetAngle);
+            activeAnim = null; isAnimating = false;
+            if (job.recordHistory) moveHistory.push(job.move);
+            const nowSolved = isSolved();
+            if (nowSolved) moveHistory = [];
+            updateStatusBadge(nowSolved && job.celebrateOnSolve);
+            if (job.onDone) job.onDone();
+            processNextMove();
+          }
+        }
+
+        updateCameraTransform();
+        const fk = getDominantFrontKey();
+        const fi = FRONT_LABELS[fk];
+        if (fi) {
+          const fnEl = document.getElementById('front-name');
+          const fdEl = document.getElementById('front-dot');
+          if (fnEl && fnEl.textContent !== fi.name) {
+            fnEl.textContent = fi.name;
+            if (fdEl) fdEl.style.background = fi.color;
+          }
+        }
+        renderer.render(scene, camera);
+        updateFaceLabels();
+      }
+
+      window.onload = () => {
+        handleResize();
+        requestAnimationFrame(animate);
+      };
+    })();
+  </script>
+</body>
+</html>
